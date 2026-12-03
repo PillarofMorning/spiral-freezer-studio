@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex,nofollow" />
+  <title>Spiral Freezer Engineering, Ecolab Chemistry &amp; 7-Step Studio</title>
+  <script src="vendor/react.production.min.js"></script>
+  <script src="vendor/react-dom.production.min.js"></script>
+  <script src="vendor/tailwind.js"></script>
+  <script src="encrypted_bundle.js"></script>
+  <style>
+    .print-only { display: none; }
+    @media print {
+      @page { size: letter portrait; margin: 0.45in; }
+      body {
+        background: #ffffff !important;
+        color: #0f172a !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .no-print, .screen-only { display: none !important; }
+      .print-only { display: block !important; }
+      span.print-only { display: inline-block !important; }
+      .print-break-inside-avoid { break-inside: avoid; page-break-inside: avoid; }
+      main { max-width: 100% !important; padding: 0 !important; margin: 0 !important; }
+      .shadow-sm, .shadow-md { box-shadow: none !important; }
+    }
+  </style>
+</head>
+<body class="antialiased" style="margin:0;padding:0;background:#F1F5F9;">
+  <div id="spiral-studio-root">
+    <div id="pin-gate-wrap" class="min-h-screen flex items-center justify-center p-4 bg-slate-900">
+      <div class="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+        <div class="bg-slate-950 px-6 py-5 border-b border-slate-800 text-white">
+          <div class="text-[11px] font-bold uppercase tracking-widest text-sky-400">Encrypted Engineering Access</div>
+          <h1 class="text-lg font-extrabold mt-1">Spiral Freezer &amp; Chemistry Studio</h1>
+          <p class="text-xs text-slate-300 mt-1">
+            Payload is encrypted with AES-256-CBC + HMAC-SHA256. Enter the 4-digit access PIN to decrypt and launch in browser memory.
+          </p>
+        </div>
+        <form id="pin-gate-form" class="p-6 space-y-4">
+          <div>
+            <label for="pin-input" class="block text-xs font-bold uppercase tracking-wide text-slate-700 mb-1.5">Access PIN</label>
+            <input
+              id="pin-input"
+              type="password"
+              inputmode="numeric"
+              autocomplete="off"
+              maxlength="12"
+              placeholder="Enter PIN"
+              autofocus
+              class="w-full px-4 py-3 text-center text-xl font-mono tracking-[0.4em] rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-600 focus:border-sky-600"
+            />
+          </div>
+          <div id="pin-status" class="hidden text-xs font-semibold rounded-lg px-3 py-2"></div>
+          <button
+            id="pin-submit-btn"
+            type="submit"
+            class="w-full py-2.5 px-4 rounded-xl bg-sky-700 hover:bg-sky-800 text-white font-bold text-sm transition cursor-pointer"
+          >
+            Decrypt &amp; Open Studio
+          </button>
+          <div class="text-[11px] text-slate-500 text-center">
+            Client-side WebCrypto verification (PBKDF2 210,000 rounds). Nothing is transmitted to any server.
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <button
+    id="lock-session-btn"
+    type="button"
+    class="hidden no-print fixed bottom-4 right-4 z-50 px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-950 text-white text-xs font-bold border border-slate-700 shadow-lg cursor-pointer"
+  >
+    Lock Studio
+  </button>
+
+  <script>
+    (function () {
+      'use strict';
+      var SESSION_KEY = 'spiral_studio_unlocked_pin_v1';
+      var form = document.getElementById('pin-gate-form');
+      var input = document.getElementById('pin-input');
+      var btn = document.getElementById('pin-submit-btn');
+      var statusEl = document.getElementById('pin-status');
+      var lockBtn = document.getElementById('lock-session-btn');
+
+      function b64ToBytes(b64) {
+        var bin = atob(b64);
+        var u8 = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i += 1) {
+          u8[i] = bin.charCodeAt(i);
+        }
+        return u8;
+      }
+
+      function showStatus(msg, isError) {
+        statusEl.className = 'text-xs font-semibold rounded-lg px-3 py-2 ' +
+          (isError ? 'bg-rose-50 text-rose-800 border border-rose-200' : 'bg-sky-50 text-sky-900 border border-sky-200');
+        statusEl.textContent = msg;
+      }
+
+      async function decryptAndBoot(pinValue) {
+        var pkg = window.__SPIRAL_ENC_PAYLOAD__;
+        if (!pkg || !pkg.ct) {
+          throw new Error('Encrypted payload is missing.');
+        }
+        if (!window.crypto || !window.crypto.subtle) {
+          throw new Error('WebCrypto is required (open via HTTPS or localhost).');
+        }
+        var enc = new TextEncoder();
+        var keyMaterial = await window.crypto.subtle.importKey(
+          'raw',
+          enc.encode(pinValue),
+          { name: 'PBKDF2' },
+          false,
+          ['deriveBits']
+        );
+        var saltBytes = b64ToBytes(pkg.salt);
+        var bits = await window.crypto.subtle.deriveBits(
+          { name: 'PBKDF2', salt: saltBytes, iterations: pkg.iterations || 210000, hash: 'SHA-256' },
+          keyMaterial,
+          512
+        );
+        var derived = new Uint8Array(bits);
+        var aesKeyBytes = derived.subarray(0, 32);
+        var macKeyBytes = derived.subarray(32, 64);
+
+        var ivBytes = b64ToBytes(pkg.iv);
+        var ctBytes = b64ToBytes(pkg.ct);
+        var macBytes = b64ToBytes(pkg.mac);
+
+        var ivAndCt = new Uint8Array(ivBytes.length + ctBytes.length);
+        ivAndCt.set(ivBytes, 0);
+        ivAndCt.set(ctBytes, ivBytes.length);
+
+        var macKey = await window.crypto.subtle.importKey(
+          'raw',
+          macKeyBytes,
+          { name: 'HMAC', hash: 'SHA-256' },
+          false,
+          ['verify']
+        );
+        var macOk = await window.crypto.subtle.verify('HMAC', macKey, macBytes, ivAndCt);
+        if (!macOk) {
+          throw new Error('Invalid PIN. Decryption rejected.');
+        }
+
+        var aesKey = await window.crypto.subtle.importKey(
+          'raw',
+          aesKeyBytes,
+          { name: 'AES-CBC' },
+          false,
+          ['decrypt']
+        );
+        var plainBuf = await window.crypto.subtle.decrypt(
+          { name: 'AES-CBC', iv: ivBytes },
+          aesKey,
+          ctBytes
+        );
+        var jsSource = new TextDecoder('utf-8').decode(new Uint8Array(plainBuf));
+        try {
+          sessionStorage.setItem(SESSION_KEY, pinValue);
+        } catch (e) {}
+        (0, eval)(jsSource);
+        lockBtn.classList.remove('hidden');
+      }
+
+      async function handleAttempt(pinStr) {
+        var clean = String(pinStr || '').trim();
+        if (!clean) {
+          showStatus('Please enter the access PIN.', true);
+          return;
+        }
+        btn.disabled = true;
+        btn.textContent = 'Verifying & Decrypting...';
+        showStatus('Deriving key and verifying payload integrity...', false);
+        try {
+          await decryptAndBoot(clean);
+        } catch (err) {
+          try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
+          showStatus((err && err.message) ? err.message : 'Invalid PIN.', true);
+          btn.disabled = false;
+          btn.textContent = 'Decrypt & Open Studio';
+          input.select();
+        }
+      }
+
+      form.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        handleAttempt(input.value);
+      });
+
+      lockBtn.addEventListener('click', function () {
+        try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
+        window.location.reload();
+      });
+
+      try {
+        var cachedPin = sessionStorage.getItem(SESSION_KEY);
+        if (cachedPin) {
+          input.value = cachedPin;
+          handleAttempt(cachedPin);
+        }
+      } catch (e) {}
+    })();
+  </script>
+</body>
+</html>
